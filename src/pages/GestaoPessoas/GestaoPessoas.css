@@ -91,6 +91,12 @@
   flex-shrink: 0;
 }
 
+.gestao__erro-exportacao {
+  margin: -10px 0 16px;
+  color: #b91c1c;
+  font-size: 13px;
+}
+
 /* ==================== BOTÕES REUTILIZÁVEIS ==================== */
 .botao {
   display: inline-flex;
@@ -139,6 +145,41 @@
   border-radius: 8px;
   padding: 14px;
   margin-bottom: 14px;
+}
+
+.gestao__filtros-avancados {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  align-items: end;
+  gap: 14px;
+  margin: -4px 0 14px;
+  padding: 16px;
+  background-color: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+}
+
+.gestao__campo-filtro {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.gestao__campo-filtro input,
+.gestao__campo-filtro select {
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  color: #1a202c;
+  font: inherit;
+}
+
+.gestao__limpar-filtros {
+  justify-content: center;
 }
 
 .gestao__busca {

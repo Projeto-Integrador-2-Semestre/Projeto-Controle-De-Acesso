@@ -22,7 +22,7 @@ import {
     excluirPessoa,
     alterarStatusAcesso,
 } from '../../services/PessoasService.js';
-import { mensagemDeErro } from '../../services/api.js';
+import { exportarListaPessoas, mensagemDeErro } from '../../services/api.js';
 import './GestaoPessoas.css';
 
 const ITENS_POR_PAGINA = 10;
@@ -48,9 +48,15 @@ function GestaoPessoas() {
     const [carregando, setCarregando] = useState(true);
     const [busca, setBusca] = useState('');
     const [filtroStatus, setFiltroStatus] = useState('todos');
+    const [filtrosAbertos, setFiltrosAbertos] = useState(false);
+    const [dataCadastroDe, setDataCadastroDe] = useState('');
+    const [dataCadastroAte, setDataCadastroAte] = useState('');
+    const [filtroFoto, setFiltroFoto] = useState('todos');
     const [pagina, setPagina] = useState(1);
     const [sincronizadoAs, setSincronizadoAs] = useState(() => formatarHoraAtual());
     const [erro, setErro] = useState('');
+    const [erroExportacao, setErroExportacao] = useState('');
+    const [exportando, setExportando] = useState(false);
     const [pessoaEmEdicao, setPessoaEmEdicao] = useState(null);
     const [nomeEdicao, setNomeEdicao] = useState('');
     const [fotoEdicao, setFotoEdicao] = useState(null);
@@ -81,9 +87,17 @@ function GestaoPessoas() {
             const termo = busca.trim().toLowerCase();
             const combinaBusca =
                 termo === '' || p.nome.toLowerCase().includes(termo) || p.cpf.includes(termo);
-            return combinaStatus && combinaBusca;
+            const dataCadastro = p.dataCadastro?.split('/').reverse().join('-') ?? '';
+            const combinaDataCadastro =
+                (!dataCadastroDe || (dataCadastro && dataCadastro >= dataCadastroDe)) &&
+                (!dataCadastroAte || (dataCadastro && dataCadastro <= dataCadastroAte));
+            const combinaFoto =
+                filtroFoto === 'todos' ||
+                (filtroFoto === 'com-foto' && p.possuiFoto) ||
+                (filtroFoto === 'sem-foto' && !p.possuiFoto);
+            return combinaStatus && combinaBusca && combinaDataCadastro && combinaFoto;
         });
-    }, [pessoas, filtroStatus, busca]);
+    }, [pessoas, filtroStatus, busca, dataCadastroDe, dataCadastroAte, filtroFoto]);
 
     const totalPaginas = Math.max(1, Math.ceil(pessoasFiltradas.length / ITENS_POR_PAGINA));
     const paginaAtual = Math.min(pagina, totalPaginas);
@@ -98,6 +112,18 @@ function GestaoPessoas() {
     function mudarBusca(valor) {
         setBusca(valor);
         setPagina(1);
+    }
+
+    async function exportarLista(status) {
+        setExportando(true);
+        setErroExportacao('');
+        try {
+            await exportarListaPessoas(status);
+        } catch (error) {
+            setErroExportacao(mensagemDeErro(error, 'Não foi possível exportar a lista de pessoas.'));
+        } finally {
+            setExportando(false);
+        }
     }
 
     // Bloquear abre um modal para informar o motivo; liberar é direto.
@@ -416,9 +442,14 @@ function GestaoPessoas() {
                         <p>Gestão unificada de pessoas com biometria facial e permissões de acesso às catracas.</p>
                     </div>
                     <div className="gestao__acoes-topo">
-                        <button className="botao botao--outline">
+                        <button
+                            type="button"
+                            className="botao botao--outline"
+                            onClick={() => exportarLista()}
+                            disabled={exportando}
+                        >
                             <Download size={16} />
-                            Exportar Lista
+                            {exportando ? 'Exportando...' : 'Exportar Lista'}
                         </button>
                         <Link to="/pessoas/cadastro" className="botao botao--primario">
                             <UserPlus size={16} />
@@ -426,6 +457,12 @@ function GestaoPessoas() {
                         </Link>
                     </div>
                 </div>
+
+                {erroExportacao && (
+                    <p className="gestao__erro-exportacao" role="alert">
+                        {erroExportacao}
+                    </p>
+                )}
 
                 {/* Busca e filtros */}
                 <div className="gestao__filtros">
@@ -459,12 +496,92 @@ function GestaoPessoas() {
                         <span className="ponto ponto--vermelho" /> Acesso Bloqueado
                         <span className="chip__contador">{totalBloqueados}</span>
                     </button>
+                    {filtroStatus !== 'todos' && (
+                        <button
+                            type="button"
+                            className="botao botao--outline"
+                            onClick={() => exportarLista(filtroStatus)}
+                            disabled={exportando}
+                        >
+                            <Download size={16} />
+                            {exportando
+                                ? 'Exportando...'
+                                : `Exportar ${filtroStatus === 'liberado' ? 'Liberados' : 'Bloqueados'}`}
+                        </button>
+                    )}
 
-                    <button className="botao botao--outline">
+                    <button
+                        type="button"
+                        className="botao botao--outline"
+                        aria-expanded={filtrosAbertos}
+                        aria-controls="gestao-filtros-avancados"
+                        onClick={() => setFiltrosAbertos((aberto) => !aberto)}
+                    >
                         <SlidersHorizontal size={16} />
                         Filtros
                     </button>
                 </div>
+
+                {filtrosAbertos && (
+                    <div
+                        id="gestao-filtros-avancados"
+                        className="gestao__filtros-avancados"
+                        role="region"
+                        aria-label="Filtros avançados"
+                    >
+                        <label className="gestao__campo-filtro">
+                            Data de cadastro a partir de
+                            <input
+                                type="date"
+                                value={dataCadastroDe}
+                                max={dataCadastroAte || undefined}
+                                onChange={(event) => {
+                                    setDataCadastroDe(event.target.value);
+                                    setPagina(1);
+                                }}
+                            />
+                        </label>
+                        <label className="gestao__campo-filtro">
+                            Data de cadastro até
+                            <input
+                                type="date"
+                                value={dataCadastroAte}
+                                min={dataCadastroDe || undefined}
+                                onChange={(event) => {
+                                    setDataCadastroAte(event.target.value);
+                                    setPagina(1);
+                                }}
+                            />
+                        </label>
+                        <label className="gestao__campo-filtro">
+                            Foto vinculada
+                            <select
+                                value={filtroFoto}
+                                onChange={(event) => {
+                                    setFiltroFoto(event.target.value);
+                                    setPagina(1);
+                                }}
+                            >
+                                <option value="todos">Todas</option>
+                                <option value="com-foto">Com foto</option>
+                                <option value="sem-foto">Sem foto</option>
+                            </select>
+                        </label>
+                        <button
+                            type="button"
+                            className="botao botao--outline gestao__limpar-filtros"
+                            disabled={!dataCadastroDe && !dataCadastroAte && filtroFoto === 'todos'}
+                            onClick={() => {
+                                setDataCadastroDe('');
+                                setDataCadastroAte('');
+                                setFiltroFoto('todos');
+                                setPagina(1);
+                            }}
+                        >
+                            Limpar filtros avançados
+                        </button>
+                    </div>
+                )}
 
                 <div className="gestao__resumo">
                     <span>
