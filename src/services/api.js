@@ -21,7 +21,12 @@ export function definirAoExpirarSessao(callback) {
   aoExpirarSessao = callback;
 }
 
-export async function apiFetch(caminho, { params, autenticado = true, ...opcoes } = {}) {
+export async function apiFetch(caminho, {
+  params,
+  autenticado = true,
+  responseType = 'text',
+  ...opcoes
+} = {}) {
   if (!API_URL) {
     const erroConfig = new Error('A URL da API não está configurada (VITE_API_URL).');
     erroConfig.code = 'ERR_CONFIG';
@@ -53,15 +58,12 @@ export async function apiFetch(caminho, { params, autenticado = true, ...opcoes 
       headers,
       signal: controlador.signal,
     });
-    const texto = resposta.status === 204 ? null : await resposta.text();
-    let dados = texto;
-
-    // application/json e também application/problem+json
-    if (texto && /(^|\+|\/)json\b/i.test(resposta.headers.get('content-type') ?? '')) {
-      dados = JSON.parse(texto);
-    }
-
     if (!resposta.ok) {
+      const texto = resposta.status === 204 ? null : await resposta.text();
+      let dados = texto;
+      if (texto && /(^|\+|\/)json\b/i.test(resposta.headers.get('content-type') ?? '')) {
+        dados = JSON.parse(texto);
+      }
       const erro = new Error(`A API respondeu com o status ${resposta.status}.`);
       erro.response = { data: dados, status: resposta.status };
       if (resposta.status === 401 && autenticado) {
@@ -69,6 +71,16 @@ export async function apiFetch(caminho, { params, autenticado = true, ...opcoes 
         aoExpirarSessao();
       }
       throw erro;
+    }
+
+    if (responseType === 'blob') {
+      return resposta.status === 204 ? null : await resposta.blob();
+    }
+
+    const texto = resposta.status === 204 ? null : await resposta.text();
+    let dados = texto;
+    if (texto && /(^|\+|\/)json\b/i.test(resposta.headers.get('content-type') ?? '')) {
+      dados = JSON.parse(texto);
     }
 
     return dados;
@@ -87,6 +99,24 @@ export async function apiFetch(caminho, { params, autenticado = true, ...opcoes 
   } finally {
     clearTimeout(temporizador);
   }
+}
+
+export async function exportarListaPessoas(status) {
+  const params = status ? { status } : undefined;
+  const arquivo = await apiFetch('/pessoa/exportar', { params, responseType: 'blob' });
+  if (!arquivo) throw new Error('A API não retornou um arquivo para exportação.');
+
+  const nomeArquivo = status === 'liberado'
+    ? 'pessoas_liberados.csv'
+    : status === 'bloqueado'
+      ? 'pessoas_bloqueados.csv'
+      : 'pessoas.csv';
+  const url = URL.createObjectURL(arquivo);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = nomeArquivo;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
 /** Mensagens para quando a API não manda "detail" (ou manda algo genérico demais). */
