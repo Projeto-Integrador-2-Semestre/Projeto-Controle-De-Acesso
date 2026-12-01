@@ -7,7 +7,7 @@ export const TOKEN_VALIDO = 'token-e2e';
 function pessoasIniciais() {
   return [
     { cpf: '47811936844', nome: 'Maria Souza', possuiFoto: true, status: 'liberado', motivoBloqueio: null, dataCadastro: '2026-11-26T15:30:00Z' },
-    { cpf: '11122233344', nome: 'Pessoa Antiga', possuiFoto: true, status: 'bloqueado', motivoBloqueio: 'Documentação Pendente', dataCadastro: null },
+    { cpf: '11122233344', nome: 'Pessoa Antiga', possuiFoto: false, status: 'bloqueado', motivoBloqueio: 'Documentação Pendente', dataCadastro: null },
   ];
 }
 
