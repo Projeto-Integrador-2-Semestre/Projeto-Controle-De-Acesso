@@ -1,7 +1,7 @@
 # 🛡️ Sistema de Controle de Acesso — Front-End
 
 > **Projeto Integrador — SENAI**
-> Interface web moderna e responsiva para gerenciamento e monitoramento de controle de acesso físico (catracas e estações com biometria facial).
+> Interface web moderna e responsiva para gerenciamento e monitoramento de controle de acesso (estações com totem de biometria facial; não há catraca física).
 
 ---
 
@@ -41,14 +41,12 @@ O sistema foi desenvolvido como uma Single Page Application (SPA) para proporcio
   - Status do acesso (liberado ou bloqueado/negado).
   - Filtros avançados por período (hoje, ontem, última semana ou intervalo personalizado), horário e busca textual.
 
-- **🖥️ Monitoramento em Tempo Real de Catracas e Estações:**
-  - Painel de telemetria das estações físicas e catracas cadastradas.
+- **🖥️ Estações de Acesso (cadastro e monitoramento em tempo real):**
+  - Cadastro, edição e exclusão das estações (cada estação é um totem facial; o tablet escolhe a sua na configuração).
   - Monitoramento de status de conectividade (*Online*, *Offline*, *Alerta*, *Sincronizando*).
   - Ações operacionais remotas:
-    - Envio de **Ping** para medição de latência da estação.
-    - **Sincronização Facial** para envio de dados atualizados aos terminais.
-    - **Teste de Giro** remoto de catraca.
-    - **Reinicialização** de dispositivos.
+    - Envio de **Ping** para o totem e para o reconhecimento facial.
+    - **Sincronização Facial** para recarregar a base de rostos.
     - **Bloqueio Geral de Emergência** de todas as estações.
   - Liberação manual imediata de catraca diretamente pela barra superior.
 
@@ -79,11 +77,11 @@ Depois do login, todas as chamadas levam o header `Authorization: Bearer <token>
 | Editar / excluir pessoa | `PUT /pessoa/atualizar` / `DELETE /pessoa/{cpf}` | ✅ integrado |
 | Bloquear/liberar acesso de uma pessoa | `PATCH /pessoa/{cpf}/status` | ✅ integrado (o totem passa a recusar a pessoa) |
 | Logs de entrada/saída e Painel de Análise (com a catraca da passagem) | `GET /logs?de=&ate=&tipo=&cpf=&limite=` | ✅ integrado |
-| Lista de catracas do botão "Liberar Catraca" | `GET /catracas` | ✅ integrado |
+| Cadastro de estações (Monitoramento → Nova Estação / Editar / Excluir) | `POST /catracas`, `PUT /catracas/{id}`, `DELETE /catracas/{id}` | ✅ integrado |
+| Lista de estações do botão "Liberar Catraca" | `GET /catracas` | ✅ integrado |
 | Liberação manual de catraca | `POST /catracas/{id}/liberar` → acompanha `GET /catracas/liberacoes/{id}` | ✅ integrado |
 | Histórico de liberações manuais (Painel) | `GET /catracas/liberacoes` | ✅ integrado |
 | Monitoramento: estações, ping, sincronizar facial, syslog e bloqueio geral | `/dispositivos/estacoes`, `.../ping`, `.../sincronizar-facial`, `.../logs`, `/dispositivos/bloqueio-geral` | ✅ integrado (atualiza sozinho a cada 15 s) |
-| Testar giro, reiniciar e ver vídeo | `.../testar-giro`, `.../reiniciar` | ⏳ dependem do relé da catraca; a API responde 501 e a tela mostra o motivo |
 
 No monitoramento, o totem aparece **online** enquanto o tablet consulta a API (a cada 1,5 s, a mesma consulta da liberação
 manual); sem contato por mais de 10 s, ele fica **offline** e a estação entra em alerta. O status do reconhecimento vem do

@@ -1098,3 +1098,30 @@
   background-color: #047857;
   box-shadow: 0 8px 20px rgba(4, 120, 87, 0.35);
 }
+
+/* Cadastro de estações */
+.botao--perigo {
+  background-color: #fff;
+  color: #b91c1c;
+  border-color: #fecaca;
+}
+
+.botao--perigo:hover {
+  background-color: #fef2f2;
+}
+
+.botao:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.mon__estado-cadastro {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.mon__estado-cadastro p {
+  margin: 0;
+}

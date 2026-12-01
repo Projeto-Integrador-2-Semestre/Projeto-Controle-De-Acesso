@@ -1,155 +1,71 @@
-// Dados de teste da tela de Monitoramento de Dispositivos & Catracas.
-// Só usados no modo simulado (desenvolvimento sem API, ver USE_MOCK em api.js).
-// Com a API ligada, a tela usa GET /dispositivos/estacoes.
+// Dados de teste das estações (totem facial). Só usados no modo simulado (desenvolvimento sem API,
+// ver USE_MOCK em api.js). Têm o mesmo formato de GET /dispositivos/estacoes da API Java, e a lista
+// pode ser alterada pelo cadastro (criar/editar/excluir) enquanto a página estiver aberta.
 
-export const estacoesMock = [
-  {
-    id: 1,
-    numero: '01',
-    nome: 'Ponto 01 • Portaria Principal (Entrada A)',
-    descricao: 'Catraca Flap de Alta Velocidade com Terminal Facial Superior Integrado',
-    statusGeral: 'operacional',
-    catraca: {
-      nome: 'Catraca Flap 01',
-      tipo: 'Catraca Física',
-      modelo: 'Digicon D-Flow 2000',
-      status: 'online',
-      ip: '192.168.10.21',
-      porta: '8080 (OK)',
-      ciclos: '1.420 giros',
-      rele: 'Normal (Fechada)',
-      ping: 11,
-      firmware: 'v3.2',
-    },
-    facial: {
-      nome: 'Terminal Facial 01',
-      modelo: 'Intelbras FacePass Pro HD',
-      status: 'reconhecendo',
-      ip: '192.168.10.22',
-      stream: 'Porta 554 (OK)',
-      precisao: '99.4%',
-      bancoFaces: '1.428 faces sync',
-      progressoSync: null,
-      ultimaSync: 'há 32s',
-    },
-  },
-  {
-    id: 2,
-    numero: '02',
-    nome: 'Ponto 02 • Portaria Principal (Entrada B)',
-    descricao: 'Catraca Flap Acesso Geral Alunos com Terminal Facial de Leitura Rápida',
-    statusGeral: 'operacional',
-    catraca: {
-      nome: 'Catraca Flap 02',
-      tipo: 'Catraca Física',
-      modelo: 'Digicon D-Flow 2000',
-      status: 'online',
-      ip: '192.168.10.23',
-      porta: '8080 (OK)',
-      ciclos: '1.890 giros',
-      rele: 'Normal (Fechada)',
-      ping: 14,
-      firmware: 'v3.2',
-    },
-    facial: {
-      nome: 'Terminal Facial 02',
-      modelo: 'Intelbras FacePass Pro HD',
-      status: 'reconhecendo',
-      ip: '192.168.10.24',
-      stream: 'Porta 554 (OK)',
-      precisao: '99.1%',
-      bancoFaces: '1.428 faces sync',
-      progressoSync: null,
-      ultimaSync: 'há 1m 15s',
-    },
-  },
-  {
-    id: 3,
-    numero: '03',
-    nome: 'Ponto 03 • Portão Docentes / Administrativo',
-    descricao: 'Catraca Pedestre Braço Tripé com Terminal Facial de Alta Resolução',
-    statusGeral: 'sincronizando',
-    catraca: {
-      nome: 'Catraca Pedestre 03',
-      tipo: 'Braço Tripé',
-      modelo: 'Telemática Box Pedestre',
-      status: 'online',
-      ip: '192.168.10.31',
-      porta: '8080 (OK)',
-      ciclos: '860 giros',
-      rele: 'Normal (Fechada)',
-      ping: 16,
-      firmware: 'v2.9',
-    },
-    facial: {
-      nome: 'Terminal Facial 03',
-      modelo: 'Intelbras FacePass Pro HD',
-      status: 'sincronizando',
-      ip: '192.168.10.32',
-      stream: 'Porta 554 (OK)',
-      precisao: '99.7%',
-      bancoFaces: '1.200 / 1.428',
-      progressoSync: 84,
-      ultimaSync: null,
-    },
-  },
-  {
-    id: 4,
-    numero: '04',
-    nome: 'Ponto 04 • Acesso Oficinas / Metalmecânica',
-    descricao: 'Catraca Torniquete Industrial com Terminal Facial Blindado IP67',
-    statusGeral: 'operacional',
-    catraca: {
-      nome: 'Catraca Torniquete 04',
-      tipo: 'Torniquete Pesado',
-      modelo: 'Wolpac Titan Heavy 4X',
-      status: 'online',
-      ip: '192.168.10.41',
-      porta: '8080 (OK)',
-      ciclos: '2.140 giros',
-      rele: 'Normal (Fechada)',
-      ping: 18,
-      firmware: 'v4.0',
-    },
-    facial: {
-      nome: 'Terminal Facial 04',
-      modelo: 'Hikvision MinMoe Ultra-Rugged',
-      status: 'reconhecendo',
-      ip: '192.168.10.42',
-      stream: 'Porta 554 (OK)',
-      precisao: '99.6%',
-      bancoFaces: '1.428 faces sync',
-      progressoSync: null,
-      ultimaSync: 'há 50s',
-    },
-  },
+const reconhecimento = { status: 'reconhecendo', rostosEmCache: 1428, antiSpoofing: true, latenciaMs: 240 };
+
+function totemOnline(ip, segundos) {
+  return { online: true, ultimoContato: new Date().toISOString(), segundosDesdeContato: segundos, ip };
+}
+
+const totemNuncaConectado = { online: false, ultimoContato: null, segundosDesdeContato: null, ip: null };
+
+let estacoes = [
+  { id: 1, nome: 'Estação 01', local: 'Portaria Principal (Entrada A)', statusGeral: 'operacional',
+    totem: totemOnline('177.10.20.30', 1), reconhecimento, passagensHoje: 142, ultimaPassagem: new Date().toISOString() },
+  { id: 2, nome: 'Estação 02', local: 'Portaria Principal (Entrada B)', statusGeral: 'operacional',
+    totem: totemOnline('177.10.20.31', 2), reconhecimento, passagensHoje: 98, ultimaPassagem: new Date().toISOString() },
+  { id: 3, nome: 'Estação 03', local: 'Portão Docentes / Administrativo', statusGeral: 'alerta',
+    totem: totemNuncaConectado, reconhecimento, passagensHoje: 0, ultimaPassagem: null },
 ];
+let proximoId = 4;
+
+export function estacoesMock() {
+  return estacoes.map((e) => ({ ...e, bloqueioGeral: false }));
+}
+
+/** Versão resumida usada pelo cadastro e pela liberação manual: [{ id, nome, local }]. */
+export function catracasMock() {
+  return estacoes.map(({ id, nome, local }) => ({ id, nome, local }));
+}
+
+export function criarEstacaoMock({ nome, local }) {
+  const nova = {
+    id: proximoId++, nome, local: local || null, statusGeral: 'alerta',
+    totem: totemNuncaConectado, reconhecimento, passagensHoje: 0, ultimaPassagem: null,
+  };
+  estacoes = [...estacoes, nova];
+  return { id: nova.id, nome: nova.nome, local: nova.local };
+}
+
+export function atualizarEstacaoMock(id, { nome, local }) {
+  estacoes = estacoes.map((e) => (e.id === id ? { ...e, nome, local: local || null } : e));
+  return { id, nome, local: local || null };
+}
+
+export function excluirEstacaoMock(id) {
+  estacoes = estacoes.filter((e) => e.id !== id);
+}
 
 export function logsMockDaEstacao(nomeEstacao) {
   return [
     {
       tipo: 'facial',
-      titulo: '[FACIAL_MATCH] AUTORIZADO',
-      hora: '14:38:12.441',
-      texto: `Biometria facial validada com 99.8% match em ${nomeEstacao}. Liberando relé mecânico.`,
+      titulo: '[FACIAL_MATCH] ENTRADA',
+      hora: '14:38:12',
+      texto: `Maria Souza (CPF 478.***.368-44) reconhecida em ${nomeEstacao}; passagem registrada.`,
     },
     {
       tipo: 'rele',
-      titulo: '[RELAY_PULSE] CATRACA_FLAP',
-      hora: '14:38:12.602',
-      texto: 'Comando eletromecânico enviado: abertura das aletas por 4.000ms. Giro confirmado pelo sensor óptico.',
+      titulo: '[LIBERACAO_MANUAL] CONFIRMADA',
+      hora: '14:31:05',
+      texto: 'Pedida por Operador. Motivo: visitante autorizado pela coordenação.',
     },
     {
       tipo: 'heartbeat',
-      titulo: '[HEARTBEAT] SYNC_OK',
-      hora: '14:35:00.012',
-      texto: 'Keep-alive ACK simultâneo recebido. Latência catraca e facial dentro do esperado.',
-    },
-    {
-      tipo: 'alerta',
-      titulo: '[ANTI_TAILGATING] SENSOR_ALERTA',
-      hora: '13:58:44.209',
-      texto: 'Dupla passagem bloqueada pelo feixe infravermelho inferior. Aletas fechadas com segurança imediata.',
+      titulo: '[HEARTBEAT] TOTEM CONECTADO',
+      hora: '14:02:47',
+      texto: 'Primeira consulta do totem desde que a API subiu (IP 177.10.20.30).',
     },
   ];
 }

@@ -117,12 +117,38 @@ export async function instalarApiFalsa(page) {
         });
       }
       if (acao === 'sincronizar-facial') return json(200, { embeddings_em_cache: 2, novos_ou_atualizados: 1 });
-      if (acao === 'testar-giro' || acao === 'reiniciar') {
-        return json(501, { detail: `O totem ainda não executa "${acao === 'reiniciar' ? 'reiniciar' : 'testar giro'}": depende do acionamento físico da catraca (relé).` });
-      }
     }
     if (caminho === '/catracas/liberacoes') return json(200, []);
-    if (caminho === '/catracas') return json(200, [{ id: 1, nome: 'Catraca 01', local: 'Portaria Principal (Entrada A)' }]);
+    // ----- Cadastro de estações (/catracas) -----
+    const resumo = (e) => ({ id: e.id, nome: e.nome, local: e.local });
+    if (caminho === '/catracas' && metodo === 'GET') return json(200, estado.estacoes.map(resumo));
+    if (caminho === '/catracas' && metodo === 'POST') {
+      const { nome, local } = req.postDataJSON();
+      if (!nome?.trim()) return json(400, { detail: 'Informe o nome da estação.' });
+      const nova = {
+        id: Math.max(0, ...estado.estacoes.map((e) => e.id)) + 1, nome: nome.trim(), local: local?.trim() || null,
+        statusGeral: 'alerta', totem: { online: false, ultimoContato: null, segundosDesdeContato: null, ip: null },
+        reconhecimento: estado.estacoes[0]?.reconhecimento ?? { status: 'reconhecendo', rostosEmCache: 2, antiSpoofing: true, latenciaMs: 230 },
+        passagensHoje: 0, ultimaPassagem: null, bloqueioGeral: false,
+      };
+      estado.estacoes.push(nova);
+      return json(201, resumo(nova));
+    }
+    const cadastro = caminho.match(/^\/catracas\/(\d+)$/);
+    if (cadastro) {
+      const estacao = estado.estacoes.find((e) => String(e.id) === cadastro[1]);
+      if (!estacao) return json(404, { detail: 'Estação não encontrada.' });
+      if (metodo === 'PUT') {
+        const { nome, local } = req.postDataJSON();
+        if (!nome?.trim()) return json(400, { detail: 'Informe o nome da estação.' });
+        Object.assign(estacao, { nome: nome.trim(), local: local?.trim() || null });
+        return json(200, resumo(estacao));
+      }
+      if (metodo === 'DELETE') {
+        estado.estacoes = estado.estacoes.filter((e) => e !== estacao);
+        return route.fulfill({ status: 204 });
+      }
+    }
 
     return json(404, { detail: 'Recurso não encontrado.' });
   });
