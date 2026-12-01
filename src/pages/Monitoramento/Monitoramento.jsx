@@ -3,45 +3,45 @@ import {
     Search,
     RefreshCw,
     Activity,
-    DoorOpen,
+    TabletSmartphone,
     ScanFace,
     Gauge,
     Wrench,
-    RotateCw,
     Power,
-    Video,
     Terminal,
     Download,
-    Play,
     X,
     CheckCircle2,
     Loader2,
     MapPin,
     AlertTriangle,
     WifiOff,
+    Plus,
+    Pencil,
+    Trash2,
 } from 'lucide-react';
 import {
     getEstacoes,
     getLogsDaEstacao,
     enviarPing,
     sincronizarFacial,
-    testarGiro,
-    reiniciarDispositivo,
     getBloqueioGeral,
     alterarBloqueioGeral,
     MONITORAMENTO_SIMULADO,
 } from '../../services/MonitoramentoService';
+import { criarCatraca, atualizarCatraca, excluirCatraca } from '../../services/CatracasService.js';
 import { mensagemDeErro } from '../../services/api.js';
 import '../Monitoramento/Monitoramento.css';
 
 // Com a API ligada a tela se atualiza sozinha (o totem é dado como offline após 10 s sem contato)
 const INTERVALO_ATUALIZACAO_MS = 15000;
+// Mesmos limites da API (POST/PUT /catracas)
+const TAMANHO_MAXIMO_NOME = 60;
+const TAMANHO_MAXIMO_LOCAL = 120;
 
-/** Média do ping (simulado) ou da latência da face_api medida pela API. null se ninguém respondeu. */
+/** Média da latência da face_api medida pela API. null se ninguém respondeu. */
 function calcularPingMedio(estacoes) {
-    const valores = estacoes
-        .map((e) => e.catraca.ping ?? e.facial.latenciaMs)
-        .filter((v) => typeof v === 'number');
+    const valores = estacoes.map((e) => e.facial.latenciaMs).filter((v) => typeof v === 'number');
     if (valores.length === 0) return null;
     return Math.round(valores.reduce((acc, v) => acc + v, 0) / valores.length);
 }
@@ -52,7 +52,7 @@ async function buscarTelemetria() {
         const [estacoes, bloqueio] = await Promise.all([getEstacoes(), getBloqueioGeral()]);
         return { estacoes, bloqueio };
     } catch (error) {
-        return { erro: mensagemDeErro(error, 'Não foi possível carregar a telemetria.') };
+        return { erro: mensagemDeErro(error, 'Não foi possível carregar as estações.') };
     }
 }
 
@@ -65,7 +65,7 @@ function Monitoramento() {
     const [carregando, setCarregando] = useState(true);
 
     const [busca, setBusca] = useState('');
-    const [tipoFiltro, setTipoFiltro] = useState('todos'); // todos | catracas | facial
+    const [tipoFiltro, setTipoFiltro] = useState('todos'); // todos | totens | facial
     const [statusFiltro, setStatusFiltro] = useState('todos'); // todos | online | sincronizando | alerta
 
     const [toast, setToast] = useState({ visivel: false, mensagem: '', Icone: CheckCircle2, cor: '#34d399' });
@@ -74,6 +74,11 @@ function Monitoramento() {
     const [erroCarga, setErroCarga] = useState('');
     const [atualizadoAs, setAtualizadoAs] = useState('');
     const [bloqueio, setBloqueio] = useState({ ativo: false });
+
+    // Cadastro: null = fechado; { id?, nome, local } = aberto (com id = edição)
+    const [formulario, setFormulario] = useState(null);
+    const [salvando, setSalvando] = useState(false);
+    const [erroFormulario, setErroFormulario] = useState('');
 
     function aplicarTelemetria(resultado) {
         if (resultado.erro) {
@@ -104,7 +109,10 @@ function Monitoramento() {
 
     useEffect(() => {
         function aoPressionarTecla(e) {
-            if (e.key === 'Escape') fecharDrawer();
+            if (e.key === 'Escape') {
+                setDrawer(null);
+                setFormulario(null);
+            }
         }
         document.addEventListener('keydown', aoPressionarTecla);
         return () => document.removeEventListener('keydown', aoPressionarTecla);
@@ -119,22 +127,78 @@ function Monitoramento() {
         mostrarToast(mensagemDeErro(error, padrao), AlertTriangle, '#f59e0b');
     }
 
+    // ----- Cadastro de estações -----
+
+    function abrirNovaEstacao() {
+        setErroFormulario('');
+        setFormulario({ nome: '', local: '' });
+    }
+
+    function abrirEdicao(estacao) {
+        setErroFormulario('');
+        setFormulario({ id: estacao.id, nome: estacao.nome, local: estacao.local });
+    }
+
+    async function salvarEstacao(evento) {
+        evento.preventDefault();
+        if (salvando || !formulario) return;
+        if (!formulario.nome.trim()) {
+            setErroFormulario('Informe o nome da estação.');
+            return;
+        }
+        setSalvando(true);
+        setErroFormulario('');
+        try {
+            if (formulario.id) {
+                const salva = await atualizarCatraca(formulario.id, formulario);
+                mostrarToast(`Estação "${salva.nome}" atualizada.`);
+            } else {
+                const salva = await criarCatraca(formulario);
+                mostrarToast(`Estação "${salva.nome}" cadastrada (ID ${salva.id}). Escolha-a na configuração do totem.`);
+            }
+            setFormulario(null);
+            await carregar();
+        } catch (error) {
+            setErroFormulario(mensagemDeErro(error, 'Não foi possível salvar a estação.'));
+        } finally {
+            setSalvando(false);
+        }
+    }
+
+    async function handleExcluir(estacao) {
+        const confirmado = window.confirm(
+            `Excluir a estação "${estacao.titulo}"?\n\nO totem configurado com ela deixa de receber liberações ` +
+                'manuais. Os logs de passagem já registrados continuam.'
+        );
+        if (!confirmado) return;
+        try {
+            await excluirCatraca(estacao.id);
+            if (drawer?.id === estacao.id) setDrawer(null);
+            mostrarToast(`Estação "${estacao.nome}" excluída.`, Trash2, '#e53e3e');
+            await carregar();
+        } catch (error) {
+            mostrarErro(error, 'Não foi possível excluir a estação.');
+        }
+    }
+
+    // ----- Diagnóstico -----
+
     async function handlePing(estacao, parte) {
         try {
             const r = await enviarPing(estacao);
             if (parte === 'facial') {
                 if (r.reconhecimentoOnline) {
-                    mostrarToast(`face_api respondeu em ${r.latenciaReconhecimentoMs} ms (${estacao.facial.nome}).`, Activity, '#34d399');
+                    mostrarToast(`face_api respondeu em ${r.latenciaReconhecimentoMs} ms.`, Activity, '#34d399');
                 } else {
                     mostrarToast('A face_api não respondeu ao ping.', WifiOff, '#ef4444');
                 }
             } else if (r.totemOnline) {
-                mostrarToast(`Totem da ${estacao.catraca.nome} respondeu há ${r.segundosDesdeContato} s.`, Activity, '#34d399');
+                mostrarToast(`Totem da ${estacao.nome} respondeu há ${r.segundosDesdeContato} s.`, Activity, '#34d399');
             } else {
                 mostrarToast(
                     r.segundosDesdeContato === null
-                        ? `O totem da ${estacao.catraca.nome} nunca consultou a API.`
-                        : `Totem da ${estacao.catraca.nome} sem contato há ${r.segundosDesdeContato} s.`,
+                        ? `O totem da ${estacao.nome} nunca consultou a API.`
+                        : `Totem da ${estacao.nome} sem contato há ${r.segundosDesdeContato} s.`,
                     WifiOff,
                     '#ef4444'
                 );
@@ -145,6 +209,7 @@ function Monitoramento() {
     }
 
     async function handlePingGeral() {
+        if (estacoes.length === 0) return;
         mostrarToast('Ping geral em andamento...', Activity, '#60a5fa');
         try {
             const respostas = await Promise.all(estacoes.map((e) => enviarPing(e)));
@@ -183,43 +248,11 @@ function Monitoramento() {
         await handleSincronizarFacial(estacoes[0]);
     }
 
-    async function handleTestarGiro(estacao) {
-        try {
-            await testarGiro(estacao);
-            mostrarToast(`Comando de teste de giro eletromecânico disparado em [${estacao.catraca.nome}].`, RotateCw, '#f59e0b');
-        } catch (error) {
-            mostrarErro(error, 'Não foi possível testar o giro.');
-        }
-    }
-
-    async function handleTestarGiroGeral() {
-        if (estacoes.length === 0) return;
-        try {
-            await Promise.all(estacoes.map((e) => testarGiro(e)));
-            mostrarToast('Rotina de teste mecânico executada em todas as catracas.', RotateCw, '#f59e0b');
-        } catch (error) {
-            mostrarErro(error, 'Não foi possível testar o giro.');
-        }
-    }
-
-    async function handleReiniciar(estacao) {
-        const confirmado = window.confirm(
-            `Confirma o comando de reinício remoto seguro para o equipamento: ${estacao.catraca.nome}?`
-        );
-        if (!confirmado) return;
-        try {
-            await reiniciarDispositivo(estacao);
-            mostrarToast(`Reinicialização remota disparada em [${estacao.catraca.nome}].`, Power, '#e53e3e');
-        } catch (error) {
-            mostrarErro(error, 'Não foi possível reiniciar o equipamento.');
-        }
-    }
-
     async function handleBloqueioGeral() {
         const ativar = !bloqueio.ativo;
         const confirmado = window.confirm(
             ativar
-                ? 'ATENÇÃO: Deseja acionar o BLOQUEIO GERAL de emergência de todas as catracas físicas?'
+                ? 'ATENÇÃO: Deseja acionar o BLOQUEIO GERAL de emergência em todas as estações?'
                 : 'Deseja DESATIVAR o bloqueio geral e normalizar o acesso?'
         );
         if (!confirmado) return;
@@ -237,18 +270,10 @@ function Monitoramento() {
         }
     }
 
-    function handleVerVideo(estacao) {
-        if (!MONITORAMENTO_SIMULADO) {
-            mostrarToast('Sem transmissão de vídeo: a câmera é a do próprio tablet do totem.', Video, '#f59e0b');
-            return;
-        }
-        mostrarToast(`Conectando feed de vídeo HD de [${estacao.facial.nome}] (${estacao.facial.ip}:554)...`, Video, '#60a5fa');
-    }
-
     async function handleAtualizarTudo() {
-        mostrarToast('Atualizando telemetria em tempo real...', RefreshCw, '#60a5fa');
+        mostrarToast('Atualizando estações...', RefreshCw, '#60a5fa');
         await carregar();
-        mostrarToast('Dados de todas as catracas e terminais faciais atualizados!', CheckCircle2, '#34d399');
+        mostrarToast('Dados de todas as estações atualizados!', CheckCircle2, '#34d399');
     }
 
     async function abrirDrawer(estacao) {
@@ -261,15 +286,11 @@ function Monitoramento() {
         }
     }
 
-    function fecharDrawer() {
-        setDrawer(null);
-    }
-
     /** Baixa o syslog aberto no painel lateral como arquivo .log. */
     function exportarLog() {
         if (!drawer) return;
         const linhas = logsDrawer.map((log) => `${log.hora}  ${log.titulo}  ${log.texto}`);
-        const arquivo = new Blob([`Syslog - ${drawer.nome}\n\n${linhas.join('\n')}\n`], { type: 'text/plain' });
+        const arquivo = new Blob([`Syslog - ${drawer.titulo}\n\n${linhas.join('\n')}\n`], { type: 'text/plain' });
         const link = document.createElement('a');
         link.href = URL.createObjectURL(arquivo);
         link.download = `syslog-estacao-${drawer.numero}.log`;
@@ -278,15 +299,11 @@ function Monitoramento() {
         mostrarToast('Arquivo Syslog (.LOG) exportado com sucesso.', Download, '#60a5fa');
     }
 
-    function pulsoDeTeste() {
-        if (drawer) handleTestarGiro(drawer);
-    }
-
     const estacoesFiltradas = useMemo(() => {
         const termo = busca.trim().toLowerCase();
 
         return estacoes.filter((e) => {
-            const textoCombinado = `${e.nome} ${e.descricao} ${e.catraca.nome} ${e.catraca.ip} ${e.facial.nome} ${e.facial.ip}`.toLowerCase();
+            const textoCombinado = `${e.titulo} ${e.id} ${e.totem.ip}`.toLowerCase();
             const combinaBusca = termo === '' || textoCombinado.includes(termo);
 
             let combinaStatus = true;
@@ -298,10 +315,11 @@ function Monitoramento() {
         });
     }, [estacoes, busca, statusFiltro]);
 
-    const catracasOnline = estacoes.filter((e) => e.catraca.status === 'online').length;
-    const terminaisAtivos = estacoes.filter((e) => e.facial.status !== 'offline').length;
-    const terminaisOffline = estacoes.length - terminaisAtivos;
+    const totensOnline = estacoes.filter((e) => e.totem.status === 'online').length;
+    const reconhecendo = estacoes.filter((e) => e.facial.status !== 'offline').length;
+    const totensOffline = estacoes.length - totensOnline;
     const pingMedio = calcularPingMedio(estacoes);
+    const semEstacoes = !carregando && !erroCarga && estacoes.length === 0;
 
     return (
         <div className="monitoramento">
@@ -309,31 +327,25 @@ function Monitoramento() {
             <div className="mon__cabecalho">
                 <div>
                     <div className="mon__titulo-linha">
-                        <h1>Monitoramento de Dispositivos &amp; Catracas</h1>
+                        <h1>Estações de Acesso &amp; Totens Faciais</h1>
                         <span className="mon__selo-campus">Campus Sorocaba</span>
-                        <span className="mon__selo-pontos">{estacoes.length} Pontos de Acesso Integrados</span>
+                        <span className="mon__selo-pontos">
+                            {estacoes.length} {estacoes.length === 1 ? 'Estação Cadastrada' : 'Estações Cadastradas'}
+                        </span>
                         {MONITORAMENTO_SIMULADO && (
-                            <span
-                                className="mon__selo-simulado"
-                                title="A API ainda não tem os endpoints de dispositivos. Os dados e as ações desta tela são simulados."
-                            >
+                            <span className="mon__selo-simulado" title="Sem API configurada: os dados e as ações desta tela são simulados.">
                                 Dados simulados
                             </span>
                         )}
                     </div>
                     <p className="mon__subtitulo">
-                        Telemetria e status em tempo real das catracas físicas e dos terminais de biometria facial
-                        acoplados da Unidade Sorocaba.
-                        {MONITORAMENTO_SIMULADO ? (
-                            <span className="mon__sync-ativo">
-                                <span className="pulso" /> Sync Ativo: ws://telemetry.sorocaba.senai.br:8443
-                            </span>
-                        ) : (
-                            <span className="mon__sync-ativo">
-                                <span className="pulso" /> Atualização automática a cada 15 s
-                                {atualizadoAs && ` • última às ${atualizadoAs}`}
-                            </span>
-                        )}
+                        Cada estação é um totem de reconhecimento facial (tablet com o app FaceTotem). Cadastre a
+                        estação aqui e escolha-a na configuração do totem.
+                        <span className="mon__sync-ativo">
+                            <span className="pulso" />{' '}
+                            {MONITORAMENTO_SIMULADO ? 'Modo simulado' : 'Atualização automática a cada 15 s'}
+                            {atualizadoAs && ` • última às ${atualizadoAs}`}
+                        </span>
                     </p>
                 </div>
 
@@ -342,9 +354,9 @@ function Monitoramento() {
                         <Activity size={16} />
                         Ping Geral
                     </button>
-                    <button className="botao botao--primario" onClick={handleSincronizarFacialGeral}>
-                        <RefreshCw size={16} />
-                        Sincronizar Terminais Faciais
+                    <button className="botao botao--primario" onClick={abrirNovaEstacao}>
+                        <Plus size={16} />
+                        Nova Estação
                     </button>
                 </div>
             </div>
@@ -354,46 +366,46 @@ function Monitoramento() {
                 <div className="mon__kpi mon__kpi--vermelho">
                     <div className="mon__kpi-topo">
                         <div>
-                            <span className="mon__kpi-rotulo">Equipamento Mecânico</span>
-                            <h3>Catracas Físicas</h3>
+                            <span className="mon__kpi-rotulo">Tablets nas Estações</span>
+                            <h3>Totens Conectados</h3>
                         </div>
                         <span className="mon__kpi-icone mon__kpi-icone--vermelho">
-                            <DoorOpen size={20} />
+                            <TabletSmartphone size={20} />
                         </span>
                     </div>
                     <div className="mon__kpi-valor-linha">
                         <span className="mon__kpi-valor">
-                            {catracasOnline} / {estacoes.length}
+                            {totensOnline} / {estacoes.length}
                         </span>
                         <span className="mon__kpi-nota mon__kpi-nota--verde">
-                            {estacoes.length > 0 ? Math.round((catracasOnline / estacoes.length) * 100) : 0}% Prontas
+                            {estacoes.length > 0 ? Math.round((totensOnline / estacoes.length) * 100) : 0}% Online
                         </span>
                     </div>
                     <div className="mon__kpi-rodape">
-                        <span>Catracas monitoradas em tempo real</span>
-                        <span className="mon__kpi-rodape-forte">{MONITORAMENTO_SIMULADO ? 'Relês OK' : 'Relé não instalado'}</span>
+                        <span>Cada totem consulta a API a cada 1,5 s</span>
+                        <span className="mon__kpi-rodape-forte">{totensOffline} Sem contato</span>
                     </div>
                 </div>
 
                 <div className="mon__kpi mon__kpi--verde">
                     <div className="mon__kpi-topo">
                         <div>
-                            <span className="mon__kpi-rotulo">Dispositivos Acoplados</span>
-                            <h3>Terminais de Biometria Facial</h3>
+                            <span className="mon__kpi-rotulo">face_api (InsightFace)</span>
+                            <h3>Reconhecimento Facial</h3>
                         </div>
                         <span className="mon__kpi-icone mon__kpi-icone--verde">
                             <ScanFace size={20} />
                         </span>
                     </div>
                     <div className="mon__kpi-valor-linha">
-                        <span className="mon__kpi-valor mon__kpi-valor--verde">{terminaisAtivos}</span>
+                        <span className="mon__kpi-valor mon__kpi-valor--verde">{reconhecendo}</span>
                         <span className="mon__kpi-nota mon__kpi-nota--verde">
-                            {MONITORAMENTO_SIMULADO ? '99,8% Sincronia' : terminaisOffline === 0 ? 'Reconhecendo' : 'Com falha'}
+                            {estacoes.length > 0 && reconhecendo === estacoes.length ? 'Reconhecendo' : 'Estações reconhecendo'}
                         </span>
                     </div>
                     <div className="mon__kpi-rodape">
-                        <span>{MONITORAMENTO_SIMULADO ? '1.428 faces sincronizadas' : estacoes[0]?.facial.bancoFaces ?? '—'}</span>
-                        <span className="mon__kpi-rodape-forte">{terminaisOffline} Offline</span>
+                        <span>{estacoes[0]?.facial.bancoFaces ?? '—'}</span>
+                        <span className="mon__kpi-rodape-forte">{estacoes.length - reconhecendo} Paradas</span>
                     </div>
                 </div>
 
@@ -401,7 +413,7 @@ function Monitoramento() {
                     <div className="mon__kpi-topo">
                         <div>
                             <span className="mon__kpi-rotulo">Rede &amp; Telemetria</span>
-                            <h3>Status Geral da Conexão</h3>
+                            <h3>Latência do Reconhecimento</h3>
                         </div>
                         <span className="mon__kpi-icone mon__kpi-icone--azul">
                             <Gauge size={20} />
@@ -410,14 +422,14 @@ function Monitoramento() {
                     <div className="mon__kpi-valor-linha">
                         <span className="mon__kpi-valor">
                             {pingMedio ?? '—'}
-                            <small>{MONITORAMENTO_SIMULADO ? ' ms ping médio' : ' ms face_api'}</small>
+                            <small> ms face_api</small>
                         </span>
                         <span className="mon__kpi-nota mon__kpi-nota--verde">
                             {pingMedio === null ? 'Sem resposta' : <><span className="ponto ponto--verde" /> Conectado</>}
                         </span>
                     </div>
                     <div className="mon__kpi-rodape">
-                        <span>{MONITORAMENTO_SIMULADO ? 'Sub-rede: 192.168.10.0/24' : 'Latência medida pela API'}</span>
+                        <span>Medida pela API de gestão</span>
                         <span className="mon__kpi-rodape-forte">Taxa Instantânea</span>
                     </div>
                 </div>
@@ -432,9 +444,9 @@ function Monitoramento() {
                             <Activity size={14} />
                             Ping Geral
                         </button>
-                        <button onClick={handleTestarGiroGeral}>
-                            <RotateCw size={14} />
-                            Testar Giro
+                        <button onClick={abrirNovaEstacao}>
+                            <Plus size={14} />
+                            Nova Estação
                         </button>
                     </div>
                     <button className="mon__diagnostico-sync" onClick={handleSincronizarFacialGeral}>
@@ -450,7 +462,7 @@ function Monitoramento() {
                     <Search size={16} />
                     <input
                         type="text"
-                        placeholder="Buscar por IP (ex: 192.168.10.x), nome ou local da passagem..."
+                        placeholder="Buscar por nome, local, ID ou IP do totem..."
                         value={busca}
                         onChange={(e) => setBusca(e.target.value)}
                     />
@@ -461,11 +473,11 @@ function Monitoramento() {
                         <button className={tipoFiltro === 'todos' ? 'ativo' : ''} onClick={() => setTipoFiltro('todos')}>
                             Todos ({estacoes.length} Estações)
                         </button>
-                        <button className={tipoFiltro === 'catracas' ? 'ativo' : ''} onClick={() => setTipoFiltro('catracas')}>
-                            Somente Catracas
+                        <button className={tipoFiltro === 'totens' ? 'ativo' : ''} onClick={() => setTipoFiltro('totens')}>
+                            Somente Totens
                         </button>
                         <button className={tipoFiltro === 'facial' ? 'ativo' : ''} onClick={() => setTipoFiltro('facial')}>
-                            Somente Biometria Facial
+                            Somente Reconhecimento
                         </button>
                     </div>
 
@@ -479,7 +491,7 @@ function Monitoramento() {
                         </select>
                     </div>
 
-                    <button className="mon__botao-refresh" onClick={handleAtualizarTudo} title="Recarregar Telemetria">
+                    <button className="mon__botao-refresh" onClick={handleAtualizarTudo} title="Recarregar estações">
                         <RefreshCw size={18} />
                     </button>
                 </div>
@@ -489,12 +501,21 @@ function Monitoramento() {
             <div className="mon__secao-estacoes">
                 <div className="mon__secao-titulo">
                     <MapPin size={20} color="#e53e3e" />
-                    <h2>Estações de Passagem • Catraca + Terminal Facial Acoplado</h2>
+                    <h2>Estações de Passagem • Totem Facial</h2>
                 </div>
 
-                {carregando && <div className="mon__estado-vazio">Carregando telemetria...</div>}
+                {carregando && <div className="mon__estado-vazio">Carregando estações...</div>}
                 {erroCarga && <div className="mon__estado-vazio mon__estado-erro" role="alert">{erroCarga}</div>}
-                {!carregando && !erroCarga && estacoesFiltradas.length === 0 && (
+                {semEstacoes && (
+                    <div className="mon__estado-vazio mon__estado-cadastro">
+                        <p>Nenhuma estação cadastrada ainda.</p>
+                        <button className="botao botao--primario" onClick={abrirNovaEstacao}>
+                            <Plus size={16} />
+                            Cadastrar primeira estação
+                        </button>
+                    </div>
+                )}
+                {!carregando && !erroCarga && estacoes.length > 0 && estacoesFiltradas.length === 0 && (
                     <div className="mon__estado-vazio">Nenhuma estação encontrada para esse filtro.</div>
                 )}
 
@@ -505,8 +526,10 @@ function Monitoramento() {
                                 <div className="mon__card-banner-esquerda">
                                     <span className="mon__numero">{e.numero}</span>
                                     <div>
-                                        <h3>{e.nome}</h3>
-                                        <span className="mon__descricao">{e.descricao}</span>
+                                        <h3>{e.titulo}</h3>
+                                        <span className="mon__descricao">
+                                            ID {e.id} • escolha esta estação na configuração do totem
+                                        </span>
                                     </div>
                                 </div>
                                 <div className="mon__card-banner-direita">
@@ -518,7 +541,6 @@ function Monitoramento() {
                                     {e.statusGeral === 'sincronizando' && (
                                         <span className="selo-status selo-status--ambar">
                                             <span className="pulso pulso--ambar" /> SINCRONIZANDO BIOMETRIA
-                                            {e.facial.progressoSync !== null && ` (${e.facial.progressoSync}%)`}
                                         </span>
                                     )}
                                     {e.statusGeral === 'alerta' && (
@@ -530,30 +552,45 @@ function Monitoramento() {
                                         <Terminal size={15} />
                                         Syslog da Estação
                                     </button>
+                                    <button
+                                        className="botao botao--outline botao--pequeno"
+                                        onClick={() => abrirEdicao(e)}
+                                        aria-label={`Editar ${e.nome}`}
+                                    >
+                                        <Pencil size={15} />
+                                        Editar
+                                    </button>
+                                    <button
+                                        className="botao botao--perigo botao--pequeno"
+                                        onClick={() => handleExcluir(e)}
+                                        aria-label={`Excluir ${e.nome}`}
+                                    >
+                                        <Trash2 size={15} />
+                                        Excluir
+                                    </button>
                                 </div>
                             </div>
 
                             <div className="mon__card-corpo">
-                                {(tipoFiltro === 'todos' || tipoFiltro === 'catracas') && (
+                                {(tipoFiltro === 'todos' || tipoFiltro === 'totens') && (
                                     <div className="mon__hardware">
                                         <div className="mon__hardware-topo">
                                             <div className="mon__hardware-info">
                                                 <span className="mon__hardware-icone mon__hardware-icone--vermelho">
-                                                    <DoorOpen size={22} />
+                                                    <TabletSmartphone size={22} />
                                                 </span>
                                                 <div>
                                                     <div className="mon__hardware-nome-linha">
-                                                        <strong>{e.catraca.nome}</strong>
-                                                        <span className="etiqueta">{e.catraca.tipo}</span>
+                                                        <strong>Totem • {e.nome}</strong>
+                                                        <span className="etiqueta">Tablet</span>
                                                     </div>
                                                     <span className="mon__hardware-modelo">
-                                                        {e.catraca.modelo} •{' '}
-                                                        {MONITORAMENTO_SIMULADO ? 'Travada pronta'
-                                                            : e.catraca.status === 'online' ? 'Totem respondendo' : 'Totem sem contato'}
+                                                        App FaceTotem (Android) •{' '}
+                                                        {e.totem.status === 'online' ? 'Totem respondendo' : 'Totem sem contato'}
                                                     </span>
                                                 </div>
                                             </div>
-                                            {e.catraca.status === 'online' ? (
+                                            {e.totem.status === 'online' ? (
                                                 <span className="selo-status selo-status--verde-solido">
                                                     <span className="ponto ponto--verde" /> ONLINE
                                                 </span>
@@ -566,43 +603,31 @@ function Monitoramento() {
 
                                         <div className="mon__specs">
                                             <div>
-                                                <span>Endereço IP</span>
-                                                <strong>{e.catraca.ip}</strong>
+                                                <span>IP do Totem</span>
+                                                <strong>{e.totem.ip}</strong>
                                             </div>
                                             <div>
-                                                <span>Porta TCP</span>
-                                                <strong>{e.catraca.porta}</strong>
+                                                <span>Último Contato</span>
+                                                <strong className={e.totem.status === 'online' ? 'verde' : 'ambar'}>{e.totem.contato}</strong>
                                             </div>
                                             <div>
-                                                <span>Ciclos / Giros</span>
-                                                <strong>{e.catraca.ciclos}</strong>
+                                                <span>Passagens</span>
+                                                <strong>{e.totem.passagens}</strong>
                                             </div>
                                             <div>
-                                                <span>Relê Eletromecânico</span>
-                                                <strong className={MONITORAMENTO_SIMULADO ? 'verde' : 'ambar'}>{e.catraca.rele}</strong>
+                                                <span>Última Passagem</span>
+                                                <strong>{e.totem.ultimaPassagem}</strong>
                                             </div>
                                         </div>
 
                                         <div className="mon__hardware-rodape">
                                             <span>
-                                                {e.catraca.ping !== null ? (
-                                                    <>Ping: <strong className="verde">{e.catraca.ping}ms</strong> • Firmware {e.catraca.firmware}</>
-                                                ) : (
-                                                    <>Último contato: <strong className={e.catraca.status === 'online' ? 'verde' : 'ambar'}>{e.catraca.contato}</strong></>
-                                                )}
+                                                Liberação manual: <strong>tela &quot;Acesso liberado&quot; no tablet</strong>
                                             </span>
                                             <div className="mon__hardware-botoes">
-                                                <button onClick={() => handlePing(e, 'catraca')}>
+                                                <button onClick={() => handlePing(e, 'totem')}>
                                                     <Activity size={14} />
                                                     Ping
-                                                </button>
-                                                <button onClick={() => handleTestarGiro(e)}>
-                                                    <RotateCw size={14} />
-                                                    Testar Giro
-                                                </button>
-                                                <button className="perigo" onClick={() => handleReiniciar(e)}>
-                                                    <Power size={14} />
-                                                    Reiniciar
                                                 </button>
                                             </div>
                                         </div>
@@ -629,14 +654,14 @@ function Monitoramento() {
                                                 </span>
                                                 <div>
                                                     <div className="mon__hardware-nome-linha">
-                                                        <strong>{e.facial.nome}</strong>
-                                                        <span className="etiqueta etiqueta--verde">Acoplado Superior</span>
+                                                        <strong>Reconhecimento • {e.nome}</strong>
+                                                        <span className="etiqueta etiqueta--verde">Câmera do Tablet</span>
                                                     </div>
                                                     <span className="mon__hardware-modelo">
-                                                        {e.facial.modelo} •{' '}
-                                                        {e.facial.status === 'sincronizando' ? 'Atualizando base de dados'
+                                                        face_api (InsightFace) •{' '}
+                                                        {e.facial.status === 'sincronizando' ? 'Atualizando base de rostos'
                                                             : e.facial.status === 'offline'
-                                                                ? e.catraca.status === 'offline' ? 'Câmera do totem sem contato' : 'Sem resposta'
+                                                                ? e.totem.status === 'offline' ? 'Câmera do totem sem contato' : 'Sem resposta'
                                                                 : 'Reconhecendo ativo'}
                                                     </span>
                                                 </div>
@@ -649,7 +674,6 @@ function Monitoramento() {
                                             {e.facial.status === 'sincronizando' && (
                                                 <span className="selo-status selo-status--ambar-solido">
                                                     <RefreshCw size={12} className="girando" /> SYNC
-                                                    {e.facial.progressoSync !== null && ` (${e.facial.progressoSync}%)`}
                                                 </span>
                                             )}
                                             {e.facial.status === 'offline' && (
@@ -661,43 +685,33 @@ function Monitoramento() {
 
                                         <div className="mon__specs">
                                             <div>
-                                                <span>IP Câmera</span>
-                                                <strong>{e.facial.ip}</strong>
+                                                <span>Serviço face_api</span>
+                                                <strong className={e.facial.servicoOnline ? 'verde' : 'ambar'}>
+                                                    {e.facial.servicoOnline ? 'No ar' : 'Fora do ar'}
+                                                </strong>
                                             </div>
                                             <div>
-                                                <span>Stream RTSP</span>
-                                                <strong>{e.facial.stream}</strong>
-                                            </div>
-                                            <div>
-                                                <span>Precisão IA</span>
-                                                <strong className="verde">{e.facial.precisao}</strong>
+                                                <span>Anti-spoofing</span>
+                                                <strong className="verde">{e.facial.antiSpoofing}</strong>
                                             </div>
                                             <div>
                                                 <span>Banco de Faces</span>
-                                                <strong className={e.facial.progressoSync ? 'ambar' : ''}>{e.facial.bancoFaces}</strong>
+                                                <strong>{e.facial.bancoFaces}</strong>
+                                            </div>
+                                            <div>
+                                                <span>Câmera</span>
+                                                <strong>Frontal do tablet</strong>
                                             </div>
                                         </div>
 
                                         <div className="mon__hardware-rodape">
                                             <span>
-                                                {e.facial.ultimaSync ? (
-                                                    <>
-                                                        {MONITORAMENTO_SIMULADO ? 'Sincronizado: ' : ''}<strong>{e.facial.ultimaSync}</strong>
-                                                    </>
-                                                ) : (
-                                                    <strong className="ambar">
-                                                        {MONITORAMENTO_SIMULADO ? 'Upload em andamento' : 'face_api sem resposta'}
-                                                    </strong>
-                                                )}
+                                                <strong className={e.facial.latenciaMs === null ? 'ambar' : ''}>{e.facial.latencia}</strong>
                                             </span>
                                             <div className="mon__hardware-botoes">
                                                 <button onClick={() => handlePing(e, 'facial')}>
                                                     <Activity size={14} />
                                                     Ping
-                                                </button>
-                                                <button onClick={() => handleVerVideo(e)}>
-                                                    <Video size={14} />
-                                                    Ver Vídeo
                                                 </button>
                                                 <button className="destaque" onClick={() => handleSincronizarFacial(e)}>
                                                     <RefreshCw size={14} />
@@ -722,30 +736,21 @@ function Monitoramento() {
                         </span>
                     ) : (
                         <span className="mon__rodape-ok">
-                            <span className="ponto ponto--verde" /> Todas as Catracas Liberadas para Giro Autorizado
+                            <span className="ponto ponto--verde" /> Acesso normal em todas as estações
                         </span>
                     )}
                     <span className="mon__rodape-separador">•</span>
-                    {MONITORAMENTO_SIMULADO ? (
-                        <span>
-                            Anti-Passback Central: <strong>Ativado (5 min)</strong>
-                        </span>
-                    ) : (
-                        <span>
-                            Totens online: <strong>{catracasOnline} de {estacoes.length}</strong>
-                        </span>
-                    )}
+                    <span>
+                        Totens online: <strong>{totensOnline} de {estacoes.length}</strong>
+                    </span>
                 </div>
                 <div className="mon__rodape-direita">
                     <span>
                         Tempo de Resposta Facial Médio:{' '}
-                        <strong className="vermelho">
-                            {MONITORAMENTO_SIMULADO ? '0.24s' : pingMedio === null ? '—' : `${pingMedio} ms`}
-                        </strong>
+                        <strong className="vermelho">{pingMedio === null ? '—' : `${pingMedio} ms`}</strong>
                     </span>
                     <span>
-                        {MONITORAMENTO_SIMULADO ? <>Firmware Facial: <strong>v2.4.18-SENAI</strong></>
-                            : <>Reconhecimento: <strong>face_api (InsightFace)</strong></>}
+                        Reconhecimento: <strong>face_api (InsightFace)</strong>
                     </span>
                 </div>
             </div>
@@ -756,34 +761,101 @@ function Monitoramento() {
                 onClick={handleBloqueioGeral}
             >
                 <Power size={16} />
-                {bloqueio.ativo ? 'Desativar Bloqueio Geral' : 'Bloqueio Geral de Catracas'}
+                {bloqueio.ativo ? 'Desativar Bloqueio Geral' : 'Bloqueio Geral de Acesso'}
             </button>
+
+            {/* Cadastro / edição de estação */}
+            {formulario && (
+                <div className="modal__overlay" onClick={() => setFormulario(null)}>
+                    <form
+                        className="modal__container"
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="titulo-form-estacao"
+                        onClick={(ev) => ev.stopPropagation()}
+                        onSubmit={salvarEstacao}
+                    >
+                        <div className="modal__header">
+                            <div>
+                                <span className="modal__eyebrow">{formulario.id ? `Estação ID ${formulario.id}` : 'Nova estação'}</span>
+                                <h2 id="titulo-form-estacao">{formulario.id ? 'Editar estação' : 'Cadastrar estação'}</h2>
+                            </div>
+                            <button type="button" className="modal__fechar" onClick={() => setFormulario(null)} aria-label="Fechar">
+                                <X size={18} />
+                            </button>
+                        </div>
+
+                        <p className="modal__descricao">
+                            Uma estação é um ponto de passagem com um totem facial (tablet). Depois de salvar,
+                            abra a configuração do totem e escolha esta estação na lista.
+                        </p>
+
+                        <label className="modal__campo">
+                            <span>Nome *</span>
+                            <input
+                                type="text"
+                                autoFocus
+                                maxLength={TAMANHO_MAXIMO_NOME}
+                                placeholder="Ex: Entrada A"
+                                value={formulario.nome}
+                                onChange={(ev) => setFormulario((f) => ({ ...f, nome: ev.target.value }))}
+                            />
+                        </label>
+
+                        <label className="modal__campo">
+                            <span>Local</span>
+                            <input
+                                type="text"
+                                maxLength={TAMANHO_MAXIMO_LOCAL}
+                                placeholder="Ex: Portaria principal, bloco B"
+                                value={formulario.local}
+                                onChange={(ev) => setFormulario((f) => ({ ...f, local: ev.target.value }))}
+                            />
+                        </label>
+
+                        {erroFormulario && (
+                            <p className="modal__erro" role="alert">
+                                {erroFormulario}
+                            </p>
+                        )}
+
+                        <div className="modal__acoes">
+                            <button type="button" className="modal__cancelar" onClick={() => setFormulario(null)}>
+                                Cancelar
+                            </button>
+                            <button type="submit" className="modal__confirmar" disabled={salvando}>
+                                {salvando ? 'Salvando...' : formulario.id ? 'Salvar alterações' : 'Cadastrar estação'}
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            )}
 
             {/* Drawer lateral de syslog */}
             {drawer && (
                 <div className="drawer">
-                    <div className="drawer__fundo" onClick={fecharDrawer} />
+                    <div className="drawer__fundo" onClick={() => setDrawer(null)} />
                     <div className="drawer__painel">
                         <div className="drawer__topo">
                             <div className="drawer__topo-linha">
                                 <span className="drawer__topo-rotulo">
                                     <Terminal size={16} />
-                                    Syslog do Par: Catraca &amp; Facial
+                                    Syslog da Estação
                                 </span>
-                                <button className="drawer__fechar" onClick={fecharDrawer}>
+                                <button className="drawer__fechar" onClick={() => setDrawer(null)}>
                                     <X size={20} />
                                 </button>
                             </div>
-                            <h2>{drawer.nome}</h2>
+                            <h2>{drawer.titulo}</h2>
                             <div className="drawer__ips">
-                                <span>Catraca: {drawer.catraca.ip}</span>
-                                <span>Facial: {drawer.facial.ip}</span>
+                                <span>ID: {drawer.id}</span>
+                                <span>Totem: {drawer.totem.ip}</span>
                             </div>
                         </div>
 
                         <div className="drawer__logs">
                             <div className="drawer__logs-topo">
-                                <span>EVENT LOG BUFFER (CATRACA + CÂMERA FACIAL)</span>
+                                <span>EVENT LOG BUFFER (TOTEM + RECONHECIMENTO)</span>
                                 <span className="drawer__live">
                                     <span className="pulso pulso--verde" /> LIVE
                                 </span>
@@ -809,10 +881,6 @@ function Monitoramento() {
                             <button className="botao botao--outline" onClick={exportarLog}>
                                 <Download size={16} />
                                 Exportar .LOG
-                            </button>
-                            <button className="botao botao--primario" onClick={pulsoDeTeste}>
-                                <Play size={16} />
-                                Pulso de Teste
                             </button>
                         </div>
                     </div>

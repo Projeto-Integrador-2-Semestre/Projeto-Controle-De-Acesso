@@ -71,7 +71,7 @@ function MenuNavegacao({ children }) {
       setCatracas(lista);
       setCatracaSelecionada((atual) => lista.find((c) => c.id === atual?.id) ?? lista[0] ?? null);
     } catch (error) {
-      setErroModal(mensagemDeErro(error, 'Não foi possível carregar as catracas.'));
+      setErroModal(mensagemDeErro(error, 'Não foi possível carregar as estações.'));
     } finally {
       setCarregandoCatracas(false);
     }
@@ -200,15 +200,15 @@ function MenuNavegacao({ children }) {
               </div>
 
               <p className="modal__descricao">
-                Selecione a catraca que será liberada manualmente. O tablet dela exibirá
+                Selecione a estação que será liberada manualmente. O tablet dela exibirá
                 <strong> &quot;Acesso liberado&quot;</strong> em poucos segundos.
               </p>
 
               <div className="modal__lista">
-                {carregandoCatracas && <p className="modal__info">Carregando catracas...</p>}
+                {carregandoCatracas && <p className="modal__info">Carregando estações...</p>}
 
                 {!carregandoCatracas && !erroModal && catracas.length === 0 && (
-                  <p className="modal__info">Nenhuma catraca cadastrada.</p>
+                  <p className="modal__info">Nenhuma estação cadastrada. Cadastre em Monitoramento.</p>
                 )}
 
                 {catracas.map((catraca) => {
