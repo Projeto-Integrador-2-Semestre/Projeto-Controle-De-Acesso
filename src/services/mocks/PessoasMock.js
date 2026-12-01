@@ -58,6 +58,7 @@ export const pessoasMock = NOMES.map((nome, i) => {
     nome,
     cpf: gerarCpf(i + 1),
     metodoAcesso: 'Biometria Facial',
+    possuiFoto: i % 5 !== 0,
     confiancaBiometria: 95 + (i % 5),
     status: bloqueado ? 'bloqueado' : 'liberado',
     motivoBloqueio: bloqueado ? MOTIVOS_BLOQUEIO[i % MOTIVOS_BLOQUEIO.length] : null,
