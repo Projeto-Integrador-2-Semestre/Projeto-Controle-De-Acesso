@@ -1,11 +1,12 @@
 import { apiFetch, USE_MOCK } from './api.js';
 
 /**
- * Monitoramento das estações (catraca + totem) pela API Java (/dispositivos/...).
+ * Monitoramento das estações pela API Java (/dispositivos/...).
  *
- * O que vem de verdade da API: totem online/offline e último contato (o tablet consulta a API a cada
- * 1,5 s), status do reconhecimento facial (face_api), passagens de hoje, ping, sincronização e
- * bloqueio geral. "Testar giro" e "Reiniciar" dependem do relé da catraca e a API responde 501.
+ * Cada estação é um totem facial (tablet); não há catraca física. O que vem de verdade da API:
+ * totem online/offline e último contato (o tablet consulta a API a cada 1,5 s), status do
+ * reconhecimento facial (face_api), passagens de hoje, ping, sincronização e bloqueio geral.
+ * O cadastro das estações (criar/editar/excluir) fica em CatracasService.
  *
  * No modo simulado (desenvolvimento sem API) os dados vêm de mocks/EstacoesMock.js.
  */
@@ -37,40 +38,31 @@ function horaLocal(instante) {
 
 const STATUS_FACIAL = { reconhecendo: 'reconhecendo', carregando: 'sincronizando' };
 
-/** Converte a estação da API para o formato usado pela tela (o mesmo dos dados simulados). */
+/** Converte a estação da API para o formato usado pela tela. */
 function paraEstacaoDaTela(e) {
   const { totem, reconhecimento: rec } = e;
   return {
     id: e.id,
     numero: doisDigitos(e.id),
-    nome: `${e.nome} • ${e.local || 'Local não informado'}`,
-    descricao: 'Totem de reconhecimento facial (tablet) vinculado à catraca',
+    nome: e.nome,
+    local: e.local ?? '',
+    titulo: `${e.nome} • ${e.local || 'Local não informado'}`,
     statusGeral: e.statusGeral,
     bloqueioGeral: e.bloqueioGeral,
-    catraca: {
-      nome: e.nome,
-      tipo: 'Catraca + Totem',
-      modelo: 'Totem FaceTotem (Android)',
+    totem: {
       status: totem.online ? 'online' : 'offline',
       ip: totem.ip || '—',
-      porta: '—',
-      ciclos: `${e.passagensHoje} passagens hoje`,
-      rele: 'Não instalado',
-      ping: null,
-      firmware: null,
       contato: totem.segundosDesdeContato === null ? 'nunca consultou a API' : haQuanto(totem.segundosDesdeContato),
+      passagens: `${e.passagensHoje} ${e.passagensHoje === 1 ? 'passagem' : 'passagens'} hoje`,
+      ultimaPassagem: e.ultimaPassagem ? horaLocal(e.ultimaPassagem) : '—',
     },
     facial: {
-      nome: `Reconhecimento • ${e.nome}`,
-      modelo: 'face_api (InsightFace)',
       // A câmera é a do tablet: sem o totem, a estação não reconhece ninguém mesmo com a face_api no ar
       status: totem.online ? STATUS_FACIAL[rec.status] ?? 'offline' : 'offline',
-      ip: '—',
-      stream: 'Câmera do tablet',
-      precisao: rec.antiSpoofing === null ? '—' : rec.antiSpoofing ? 'Anti-spoofing ligado' : 'Anti-spoofing desligado',
+      servicoOnline: rec.status === 'reconhecendo' || rec.status === 'carregando',
+      antiSpoofing: rec.antiSpoofing === null ? '—' : rec.antiSpoofing ? 'Ligado' : 'Desligado',
       bancoFaces: rec.rostosEmCache === null ? '—' : `${rec.rostosEmCache} rostos em cache`,
-      progressoSync: null,
-      ultimaSync: rec.latenciaMs === null ? null : `face_api respondeu em ${rec.latenciaMs} ms`,
+      latencia: rec.latenciaMs === null ? 'face_api sem resposta' : `face_api respondeu em ${rec.latenciaMs} ms`,
       latenciaMs: rec.latenciaMs,
     },
   };
@@ -80,7 +72,7 @@ export async function getEstacoes() {
   if (MONITORAMENTO_SIMULADO) {
     const { estacoesMock } = await mock();
     await esperar(300);
-    return estacoesMock.map((e) => ({ ...e, bloqueioGeral: false }));
+    return estacoesMock().map(paraEstacaoDaTela);
   }
   const estacoes = await apiFetch('/dispositivos/estacoes');
   return estacoes.map(paraEstacaoDaTela);
@@ -101,7 +93,8 @@ export async function getLogsDaEstacao(estacao) {
 export async function enviarPing(estacao) {
   if (MONITORAMENTO_SIMULADO) {
     await esperar(500);
-    return { totemOnline: true, segundosDesdeContato: 1, reconhecimentoOnline: true, latenciaReconhecimentoMs: estacao.catraca.ping };
+    const online = estacao.totem.status === 'online';
+    return { totemOnline: online, segundosDesdeContato: online ? 1 : null, reconhecimentoOnline: true, latenciaReconhecimentoMs: 240 };
   }
   return apiFetch(`/dispositivos/estacoes/${estacao.id}/ping`, { method: 'POST' });
 }
@@ -113,22 +106,6 @@ export async function sincronizarFacial(estacao) {
     return { embeddings_em_cache: 1428, novos_ou_atualizados: 0 };
   }
   return apiFetch(`/dispositivos/estacoes/${estacao.id}/sincronizar-facial`, { method: 'POST' });
-}
-
-export async function testarGiro(estacao) {
-  if (MONITORAMENTO_SIMULADO) {
-    await esperar(500);
-    return { ok: true };
-  }
-  return apiFetch(`/dispositivos/estacoes/${estacao.id}/testar-giro`, { method: 'POST' });
-}
-
-export async function reiniciarDispositivo(estacao) {
-  if (MONITORAMENTO_SIMULADO) {
-    await esperar(800);
-    return { ok: true };
-  }
-  return apiFetch(`/dispositivos/estacoes/${estacao.id}/reiniciar`, { method: 'POST' });
 }
 
 // ----- Bloqueio geral -----
