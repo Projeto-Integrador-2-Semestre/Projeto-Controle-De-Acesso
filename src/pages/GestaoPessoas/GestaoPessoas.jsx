@@ -22,7 +22,7 @@ import {
     excluirPessoa,
     alterarStatusAcesso,
 } from '../../services/PessoasService.js';
-import { mensagemDeErro } from '../../services/api.js';
+import { exportarListaPessoas, mensagemDeErro } from '../../services/api.js';
 import './GestaoPessoas.css';
 
 const ITENS_POR_PAGINA = 10;
@@ -51,6 +51,8 @@ function GestaoPessoas() {
     const [pagina, setPagina] = useState(1);
     const [sincronizadoAs, setSincronizadoAs] = useState(() => formatarHoraAtual());
     const [erro, setErro] = useState('');
+    const [erroExportacao, setErroExportacao] = useState('');
+    const [exportando, setExportando] = useState(false);
     const [pessoaEmEdicao, setPessoaEmEdicao] = useState(null);
     const [nomeEdicao, setNomeEdicao] = useState('');
     const [fotoEdicao, setFotoEdicao] = useState(null);
@@ -98,6 +100,18 @@ function GestaoPessoas() {
     function mudarBusca(valor) {
         setBusca(valor);
         setPagina(1);
+    }
+
+    async function exportarLista(status) {
+        setExportando(true);
+        setErroExportacao('');
+        try {
+            await exportarListaPessoas(status);
+        } catch (error) {
+            setErroExportacao(mensagemDeErro(error, 'Não foi possível exportar a lista de pessoas.'));
+        } finally {
+            setExportando(false);
+        }
     }
 
     // Bloquear abre um modal para informar o motivo; liberar é direto.
@@ -416,9 +430,14 @@ function GestaoPessoas() {
                         <p>Gestão unificada de pessoas com biometria facial e permissões de acesso às catracas.</p>
                     </div>
                     <div className="gestao__acoes-topo">
-                        <button className="botao botao--outline">
+                        <button
+                            type="button"
+                            className="botao botao--outline"
+                            onClick={() => exportarLista()}
+                            disabled={exportando}
+                        >
                             <Download size={16} />
-                            Exportar Lista
+                            {exportando ? 'Exportando...' : 'Exportar Lista'}
                         </button>
                         <Link to="/pessoas/cadastro" className="botao botao--primario">
                             <UserPlus size={16} />
@@ -426,6 +445,12 @@ function GestaoPessoas() {
                         </Link>
                     </div>
                 </div>
+
+                {erroExportacao && (
+                    <p className="gestao__erro-exportacao" role="alert">
+                        {erroExportacao}
+                    </p>
+                )}
 
                 {/* Busca e filtros */}
                 <div className="gestao__filtros">
@@ -459,6 +484,19 @@ function GestaoPessoas() {
                         <span className="ponto ponto--vermelho" /> Acesso Bloqueado
                         <span className="chip__contador">{totalBloqueados}</span>
                     </button>
+                    {filtroStatus !== 'todos' && (
+                        <button
+                            type="button"
+                            className="botao botao--outline"
+                            onClick={() => exportarLista(filtroStatus)}
+                            disabled={exportando}
+                        >
+                            <Download size={16} />
+                            {exportando
+                                ? 'Exportando...'
+                                : `Exportar ${filtroStatus === 'liberado' ? 'Liberados' : 'Bloqueados'}`}
+                        </button>
+                    )}
 
                     <button className="botao botao--outline">
                         <SlidersHorizontal size={16} />

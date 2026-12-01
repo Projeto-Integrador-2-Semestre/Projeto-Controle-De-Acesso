@@ -91,6 +91,12 @@
   flex-shrink: 0;
 }
 
+.gestao__erro-exportacao {
+  margin: -10px 0 16px;
+  color: #b91c1c;
+  font-size: 13px;
+}
+
 /* ==================== BOTÕES REUTILIZÁVEIS ==================== */
 .botao {
   display: inline-flex;
